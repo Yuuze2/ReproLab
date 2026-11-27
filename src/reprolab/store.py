@@ -31,6 +31,8 @@ class Store:
                     seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, at TEXT,
                     kind TEXT, value TEXT
                 );
+                CREATE INDEX IF NOT EXISTS events_run_seq ON events(run_id, seq);
+                CREATE INDEX IF NOT EXISTS events_run_at ON events(run_id, at);
                 CREATE TABLE IF NOT EXISTS ledger (
                     id TEXT PRIMARY KEY, run_id TEXT, at TEXT, state TEXT,
                     model TEXT, input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0,
@@ -41,6 +43,12 @@ class Store:
                     value TEXT, created TEXT
                 );
             """)
+
+            db.execute("BEGIN IMMEDIATE")
+            columns = {row[1] for row in db.execute("PRAGMA table_info(runs)")}
+            if "updated" not in columns:
+                db.execute("ALTER TABLE runs ADD COLUMN updated TEXT")
+                db.execute("UPDATE runs SET updated=created")
 
     def connect(self):
         db = sqlite3.connect(self.home / "state.sqlite", timeout=30)
@@ -78,6 +86,7 @@ class Store:
     def update(self, run_id: str, **values):
         if not values or not set(values) <= {"status", "elapsed", "stop_reason"}:
             raise ValueError("unsupported task fields")
+        values["updated"] = now()
         with self.connect() as db:
             db.execute(
                 "UPDATE runs SET " + ",".join(key + "=?" for key in values) + " WHERE id=?",
@@ -185,7 +194,7 @@ class Store:
     def statistics(self, run_id: str) -> dict:
         with self.connect() as db:
             row = db.execute(
-                "SELECT COUNT(*) calls,COALESCE(SUM(cost_micro),0) cost,COALESCE(SUM(input_tokens),0) inputs,COALESCE(SUM(output_tokens),0) outputs FROM ledger WHERE run_id=?",
+                "SELECT COUNT(*) calls,COALESCE(SUM(cost_micro),0) cost,COALESCE(SUM(input_tokens),0) inputs,COALESCE(SUM(output_tokens),0) outputs,COALESCE(SUM(state!='settled'),0) unconfirmed FROM ledger WHERE run_id=?",
                 (run_id,),
             ).fetchone()
             total = db.execute("SELECT COALESCE(SUM(cost_micro),0) FROM ledger").fetchone()[0]
@@ -197,6 +206,7 @@ class Store:
             "estimated_cost_cny": row["cost"] / 1e6,
             "global_accounted_cny": total / 1e6,
             "global_unconfirmed_calls": unknown,
+            "run_unconfirmed_calls": row["unconfirmed"],
             "price_date": "2026-11-13",
             "input_cny_per_million": 2.4,
             "output_cny_per_million": 9.6,
