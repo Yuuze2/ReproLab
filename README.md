@@ -31,7 +31,7 @@
 准备 Python 3.12、uv 和 Docker，确认 Docker 服务已经启动。
 
 ```bash
-git clone https://github.com/carefreelove/ReproLab.git
+git clone https://github.com/Yuuze2/ReproLab.git
 cd ReproLab
 uv sync --frozen
 cp .env.example .env
